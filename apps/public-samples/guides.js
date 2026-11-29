@@ -339,7 +339,7 @@ module.exports = {
     "source": "https://www.cumbriancottageholidays.co.uk/cottages/anley-cottage-keswick/"
   },
   "the-warren-laik": {
-    tokenHash: "59d0ea145653fb655991655c0def9372a4137b5c88209b7ad3a8a8a5393477c8",
+    tokenHash: "35ba3a8025b3203c3cfb51b03fbbae3ca458dbabd757a6300610a1994a8cca67",
     expiresAt: "2026-12-26T23:59:59.000Z",
     manager: "Laik Ltd",
     property: "The Warren",
