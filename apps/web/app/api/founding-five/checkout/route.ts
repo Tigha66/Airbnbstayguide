@@ -1,3 +1,4 @@
+import { ukQaConfigured, ukAgreement } from "@/lib/uk-founding-qa";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { query, transaction } from "@/lib/db";
@@ -7,7 +8,7 @@ import { appUrl, assertStripeAccountIdentity, checkoutIdentity, stripeClient, st
 import { parseJson, safeOrigin } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
-const agreementVersion = "founding-five-qa-usd-v2";
+const agreementVersion = ukAgreement;
 const schema = z.object({
   propertyId: z.string().trim().min(1).max(80),
   qaAgreementAccepted: z.literal(true),
@@ -15,11 +16,7 @@ const schema = z.object({
 const reply = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
 
 function qaCheckoutEnabled() {
-  return process.env.VERCEL_ENV === "preview" &&
-    process.env.FOUNDING_FIVE_QA_ENABLED === "true" &&
-    stripeConfigured() && !stripeLiveMode() &&
-    Boolean(process.env.STRIPE_FOUNDING_FIVE_QA_PRICE_ID) &&
-    Boolean(process.env.STRIPE_EXPECTED_ACCOUNT_ID);
+  return ukQaConfigured() && stripeConfigured() && !stripeLiveMode();
 }
 
 export async function POST(request: Request) {
@@ -48,10 +45,10 @@ export async function POST(request: Request) {
     const price = await stripe.prices.retrieve(configuredPriceId);
     const productId = typeof price.product === "string" ? price.product : price.product.id;
     const product = await stripe.products.retrieve(productId);
-    if (!price.active || price.currency !== "usd" || price.unit_amount !== 4900 || price.recurring ||
+    if (price.livemode || product.livemode || !product.active || !price.active || price.currency !== "gbp" || price.unit_amount !== 4900 || price.recurring ||
         price.metadata?.qa_only !== "true" || product.metadata?.qa_only !== "true" ||
         product.metadata?.environment !== "test_mode_only")
-      return reply({ error: "The configured Founding Five price is not the approved QA-only one-time $49 USD price." }, 503);
+      return reply({ error: "The configured Founding Five price is not the approved QA-only one-time £49 GBP price." }, 503);
 
     const [existing] = await query<{
       id: string; checkout_session_id: string; status: "pending" | "paid" | "fulfilled" | "cancelled" | "refunded";
@@ -63,12 +60,7 @@ export async function POST(request: Request) {
       const previous = await stripe.checkout.sessions.retrieve(existing.checkout_session_id);
       if (previous.status === "open" && previous.url) return reply({ url: previous.url, reused: true });
       if (previous.status === "complete" && previous.payment_status === "paid") {
-        const paymentReference = typeof previous.payment_intent === "string" ? previous.payment_intent : previous.payment_intent?.id;
-        await query(
-          "UPDATE commissioned_guide_orders SET status='paid', payment_reference=$2, updated_at=now() WHERE id=$1 AND status='pending'",
-          [existing.id, paymentReference ?? null],
-        );
-        return reply({ error: "Payment is recorded. Publish the approved guide, then complete hosting activation." }, 409);
+        return reply({ error: "Checkout complete. Wait for the signed payment confirmation before activation." }, 409);
       }
       if (previous.status === "expired") {
         await query("UPDATE commissioned_guide_orders SET status='cancelled', updated_at=now() WHERE id=$1 AND status='pending'", [existing.id]);
@@ -89,8 +81,7 @@ export async function POST(request: Request) {
 
     const acceptedAt = new Date().toISOString();
     const identity = checkoutIdentity(`${host.user.id}:${propertyId}:${reservation.reservationId}`, price.id, 1);
-    const qaOrigin = "https://stayguide-isolated-qa-git-test-founding-fi-6322a7-hajabdelhak66.vercel.app";
-    const origin = request.headers.get("origin") === qaOrigin ? qaOrigin : appUrl(request);
+    const origin = appUrl(request);
     let createdSessionId: string | null = null;
     try {
       const session = await stripe.checkout.sessions.create({

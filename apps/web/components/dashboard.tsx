@@ -981,9 +981,9 @@ export function Dashboard({ view = "" }: { view?: string }) {
                   <p>{tr("Test payment only. This does not record genuine customer consent.")}</p>
                   <label><input type="checkbox" checked={qaOfferAccepted} onChange={(event) => setQaOfferAccepted(event.target.checked)} /> {tr("Confirm the synthetic QA agreement")}</label>
                   <button className="button" type="button" disabled={!qaOfferAccepted || foundingFiveBusy} onClick={() => void startQaCheckout()}>
-                    {foundingFiveBusy ? tr("Opening test checkout…") : tr("Start $49 USD test checkout")}
+                    {foundingFiveBusy ? tr("Opening test checkout…") : tr("Start £49 GBP test checkout")}
                   </button>
-                  <p className="muted">{tr("One-time test price: $49 USD. Includes one guide and 12 months of hosting; no subscription or automatic renewal.")}</p>
+                  <p className="muted">{tr("One-time test price: £49 GBP. Includes one guide and 12 months of hosting; no subscription or automatic renewal.")}</p>
                 </div>
               )}
               {live && commissionedHosting?.propertyId === property?.id && (

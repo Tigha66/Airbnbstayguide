@@ -1,3 +1,4 @@
+import { ukQaConfigured, ukAgreement } from "@/lib/uk-founding-qa";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { query, transaction } from "@/lib/db";
@@ -12,11 +13,7 @@ const reply = (data: unknown, status = 200) => NextResponse.json(data, { status,
 const schema = z.object({ sessionId: z.string().trim().min(10).max(255), locale: z.enum(["en", "fr", "es", "de", "ar"]).default("en") });
 
 function qaFulfilmentEnabled() {
-  return process.env.VERCEL_ENV === "preview" &&
-    process.env.FOUNDING_FIVE_QA_ENABLED === "true" &&
-    stripeConfigured() && !stripeLiveMode() &&
-    Boolean(process.env.STRIPE_FOUNDING_FIVE_QA_PRICE_ID) &&
-    Boolean(process.env.STRIPE_EXPECTED_ACCOUNT_ID);
+  return ukQaConfigured() && stripeConfigured() && !stripeLiveMode();
 }
 
 /** Owner-triggered, idempotent fulfilment. Checkout completion alone never grants hosting. */
@@ -42,7 +39,7 @@ export async function POST(request: Request) {
     if (session.mode !== "payment" || session.status !== "complete" || session.payment_status !== "paid" ||
         metadata?.app !== "stayguide" || metadata.kind !== "commissioned_hosting" || metadata.qa_only !== "true" ||
         metadata.user_id !== host.user.id || !metadata.property_id ||
-        !metadata.agreement_version || !metadata.agreement_accepted_at ||
+        metadata.agreement_version !== ukAgreement || !metadata.agreement_accepted_at ||
         metadata.price_id !== process.env.STRIPE_FOUNDING_FIVE_QA_PRICE_ID)
       return reply({ error: "The session is not a verified paid QA Founding Five order." }, 409);
 
@@ -59,15 +56,15 @@ export async function POST(request: Request) {
     const lineItems = await stripe.checkout.sessions.listLineItems(session.id, { limit: 2, expand: ["data.price.product"] });
     if (lineItems.data.length !== 1 || lineItems.data[0].price?.id !== priceId ||
         lineItems.data[0].quantity !== 1 || lineItems.data[0].amount_total !== 4900 ||
-        lineItems.data[0].currency !== "usd")
-      return reply({ error: "The paid line item does not match the QA $49 USD one-time price." }, 409);
+        lineItems.data[0].currency !== "gbp")
+      return reply({ error: "The paid line item does not match the QA £49 GBP one-time price." }, 409);
     const price = await stripe.prices.retrieve(priceId);
     const productId = typeof price.product === "string" ? price.product : price.product.id;
     const product = await stripe.products.retrieve(productId);
-    if (!price.active || price.currency !== "usd" || price.unit_amount !== 4900 || price.recurring ||
+    if (price.livemode || product.livemode || !product.active || !price.active || price.currency !== "gbp" || price.unit_amount !== 4900 || price.recurring ||
         price.metadata?.qa_only !== "true" || product.metadata?.qa_only !== "true" ||
         product.metadata?.environment !== "test_mode_only")
-      return reply({ error: "Configured price is not the QA-only $49 USD one-time price." }, 409);
+      return reply({ error: "Configured price is not the QA-only £49 GBP one-time price." }, 409);
 
     const [order] = await query<{ id: string; status: string; payment_reference: string | null; agreement_version: string; agreement_accepted_at: string; confirmation_email_sent_at: string | null }>(
       "SELECT id, status, payment_reference, agreement_version, agreement_accepted_at, confirmation_email_sent_at FROM commissioned_guide_orders WHERE checkout_session_id=$1 AND owner_id=$2 AND property_id=$3",
