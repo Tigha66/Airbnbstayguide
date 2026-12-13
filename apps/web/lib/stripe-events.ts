@@ -1,6 +1,7 @@
+import { draftUncovered } from "./publication";
 import type Stripe from "stripe";
 import { planFromSubscription, stripeClient, stripeLiveMode } from "./stripe";
-import { query } from "./db";
+import { query, transaction } from "./db";
 import { applySubscription, settleExtraCheckout } from "./repo";
 
 const customerId = (c: string | { id: string } | null) => (typeof c === "string" ? c : (c?.id ?? null));
@@ -102,9 +103,14 @@ export async function handleStripeEvent(event: Stripe.Event) {
       if (event.type === "charge.refunded" && charge?.refunded === true &&
           typeof charge.payment_intent === "string") {
         const paymentReference = charge.payment_intent;
-        await query("UPDATE commissioned_guide_orders SET status='refunded', updated_at=now() WHERE payment_reference=$1 AND status IN ('paid','fulfilled')", [paymentReference]);
-        await query("UPDATE commissioned_guide_hosting SET status='refunded' WHERE payment_reference=$1 AND status='active'", [paymentReference]);
-        await query("UPDATE founding_five_offer_reservations SET status='refunded' WHERE payment_reference=$1 AND status IN ('paid','fulfilled')", [paymentReference]);
+        await transaction([
+          { text: "UPDATE commissioned_guide_orders SET status='refunded', updated_at=now() WHERE payment_reference=$1 AND status IN ('paid','fulfilled')", params: [paymentReference] },
+          { text: "UPDATE commissioned_guide_hosting SET status='refunded' WHERE payment_reference=$1 AND status='active'", params: [paymentReference] },
+          { text: "UPDATE founding_five_offer_reservations SET status='refunded' WHERE payment_reference=$1 AND status IN ('paid','fulfilled')", params: [paymentReference] },
+          { text: draftUncovered + `EXISTS (SELECT 1 FROM commissioned_guide_orders o
+            WHERE o.payment_reference=$1 AND o.owner_id=p.owner_id AND o.property_id=p.id
+            AND o.status='refunded')`, params: [paymentReference] },
+        ]);
       }
       const customer = typeof charge?.customer === "string" ? charge.customer : null;
       if (!customer) return "ignored";

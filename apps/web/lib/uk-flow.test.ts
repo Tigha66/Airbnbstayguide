@@ -1,4 +1,5 @@
 import { it, expect, vi } from "vitest";
+import { getPublishedProperty, getOwnedProperty, updateProperty } from "./repo";
 import Stripe from "stripe";
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
@@ -58,7 +59,7 @@ vi.mock("@/lib/stripe", async (importOriginal) => {
           }) => {
             state.count++;
             state.pi = {
-              id: "pi_test_uk",
+              id: "pi_test_uk" + state.count,
               status: "succeeded",
               metadata: o.payment_intent_data.metadata,
               amount_received: 4900,
@@ -69,7 +70,7 @@ vi.mock("@/lib/stripe", async (importOriginal) => {
               ...o,
               url: "https://qa.example.test/checkout",
               status: "open",
-              id: "cs_test_uk_123456789",
+              id: "cs_test_uk_123456789" + state.count,
               expires_at: Math.floor(Date.now() / 1000) + 3600,
             });
           },
@@ -180,10 +181,12 @@ it("UK isolated checkout, signed webhook, single 12-month grant and full refund"
   expect((await (await paid()).json()).result).toBe("duplicate");
   expect((await start()).status).toBe(409);
   const active = await activate();
-  expect(await active.json()).toMatchObject({
-    activated: true,
-    endsAt: "2027-12-12T00:00:00.000Z",
-  });
+  expect(await active.json()).toMatchObject({ activated: true });
+  expect(
+    await query(
+      "select ends_at=starts_at + interval '12 months' as full_term from commissioned_guide_hosting",
+    ),
+  ).toEqual([{ full_term: true }]);
   expect((await (await activate()).json()).idempotent).toBe(true);
   expect(state.mail).toHaveBeenCalledTimes(1);
   expect(state.mail.mock.calls[0][0].text).toContain("£49 GBP");
@@ -210,6 +213,50 @@ it("UK isolated checkout, signed webhook, single 12-month grant and full refund"
       { status: "refunded" },
     ]);
   expect((await activate()).status).toBe(409);
+  // First guide is independently covered by Free even after a full refund.
+  expect(await getPublishedProperty("ukqa")).not.toBeNull();
+  await query(
+    "insert into properties(id,owner_id,slug,status,data,created_at) values('first',$1,'first','published','{}',now()-interval '1 day')",
+    [state.owner],
+  );
+  expect(await getPublishedProperty("ukqa")).toBeNull();
+  const draft = await getOwnedProperty(state.owner, "ukqa");
+  expect(draft?.status).toBe("draft");
+  const publish = () =>
+    updateProperty(state.owner, "ukqa", { ...draft!, status: "published" });
+  expect(await publish()).toBeNull();
+  expect(await getPublishedProperty("first")).not.toBeNull();
+  // A different valid purchase can replace the refunded grant.
+  expect((await start()).status).toBe(200);
+  Object.assign(state.session, {
+    payment_intent: state.pi.id,
+    status: "complete",
+    payment_status: "paid",
+    amount_total: 4900,
+    currency: "gbp",
+  });
+  expect(
+    (await send("evt_second", "checkout.session.completed", state.session))
+      .status,
+  ).toBe(200);
+  expect(await publish()).not.toBeNull();
+  expect((await activate()).status).toBe(200);
+  expect(await getPublishedProperty("ukqa")).not.toBeNull();
+  await send("evt_partial", "charge.refunded", {
+    id: "ch_second",
+    refunded: false,
+    payment_intent: state.pi.id,
+  });
+  expect(await getPublishedProperty("ukqa")).not.toBeNull();
+  await send("evt_second_refund", "charge.refunded", {
+    id: "ch_second",
+    refunded: true,
+    payment_intent: state.pi.id,
+  });
+  expect(await query("select status from properties where id='ukqa'")).toEqual([
+    { status: "draft" },
+  ]);
+  expect(await getPublishedProperty("ukqa")).toBeNull();
   setQueryOverride(null);
   vi.unstubAllEnvs();
   await pg.close();

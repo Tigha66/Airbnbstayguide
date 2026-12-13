@@ -1,3 +1,4 @@
+import { canPublish, draftUncovered } from "./publication";
 import { z } from "zod";
 import { plans, sectionSchema, type GuideText, type Plan, type Property } from "@stayguide/shared";
 import { query, transaction } from "./db";
@@ -61,6 +62,7 @@ type PropertyRow = { id: string; slug: string; status: string; data: Property };
 const toProperty = (r: PropertyRow): Property => ({ ...r.data, id: r.id, slug: r.slug, status: r.status as Property["status"] });
 
 export async function listProperties(ownerId: string) {
+  await query(draftUncovered + "p.owner_id=$1", [ownerId]);
   const rows = await query<PropertyRow>(
     `SELECT id, slug, status, data FROM properties WHERE owner_id = $1 ORDER BY created_at`,
     [ownerId],
@@ -68,6 +70,7 @@ export async function listProperties(ownerId: string) {
   return rows.map(toProperty);
 }
 export async function getOwnedProperty(ownerId: string, id: string) {
+  await query(draftUncovered + "p.owner_id=$1 AND p.id=$2", [ownerId,id]);
   const [row] = await query<PropertyRow>(
     `SELECT id, slug, status, data FROM properties WHERE owner_id = $1 AND id = $2`,
     [ownerId, id],
@@ -76,7 +79,9 @@ export async function getOwnedProperty(ownerId: string, id: string) {
 }
 export async function getPublishedProperty(slug: string) {
   const [row] = await query<PropertyRow & { owner_id: string }>(
-    `SELECT id, slug, status, data, owner_id FROM properties WHERE slug = $1 AND status = 'published'`,
+    `WITH expired AS (${draftUncovered}p.slug=$1 RETURNING p.id)
+     SELECT id, slug, status, data, owner_id FROM properties p
+     WHERE p.slug=$1 AND p.status='published' AND ${canPublish}`,
     [slug],
   );
   return row ? { property: toProperty(row), ownerId: row.owner_id } : null;
@@ -133,12 +138,14 @@ export async function updateProperty(ownerId: string, id: string, data: z.infer<
   const existing = await getOwnedProperty(ownerId, id);
   if (!existing) return null;
   const next: Property = { ...data, id, slug: existing.slug };
-  await query(
-    `UPDATE properties SET data = $3, status = $4,
-      published_at = CASE WHEN $4 = 'published' THEN COALESCE(published_at, now()) ELSE NULL END,
-      updated_at = now() WHERE owner_id = $1 AND id = $2`,
+  const [saved] = await query(
+    `UPDATE properties p SET data = $3, status = $4,
+      published_at = CASE WHEN $4 = 'published' THEN COALESCE(published_at, now()) ELSE published_at END,
+      updated_at = now() WHERE owner_id = $1 AND id = $2
+      AND ($4 <> 'published' OR ${canPublish}) RETURNING id`,
     [ownerId, id, JSON.stringify(next), next.status],
   );
+  if (!saved) return null;
   return next;
 }
 export async function deleteProperty(ownerId: string, id: string) {

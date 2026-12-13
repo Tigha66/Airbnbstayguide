@@ -82,6 +82,10 @@ export async function POST(request: Request) {
       "SELECT id, status, published_at FROM properties WHERE id=$1 AND owner_id=$2",
       [metadata.property_id, host.user.id],
     );
+    if (order.status === "fulfilled") {
+      const [active] = await query("SELECT 1 FROM commissioned_guide_hosting WHERE property_id=$1 AND owner_id=$2 AND payment_reference=$3 AND status='active' AND starts_at<=now() AND ends_at>now()", [metadata.property_id,host.user.id,paymentIntentId]);
+      if (!active) return reply({ error: "This hosting term is no longer active." }, 409);
+    }
     if (!property || property.status !== "published" || !property.published_at)
       return reply({ error: "Publish the approved guide before activating its hosting term." }, 409);
 
@@ -90,7 +94,14 @@ export async function POST(request: Request) {
     const results = await transaction([
       { text: "SELECT id, status, payment_reference FROM commissioned_guide_orders WHERE id=$1 AND owner_id=$2 FOR UPDATE", params: [order.id, host.user.id] },
       { text: "UPDATE commissioned_guide_orders SET status='paid', payment_reference=$2, updated_at=now() WHERE id=$1 AND owner_id=$3 AND status IN ('pending','paid','fulfilled') AND (payment_reference IS NULL OR payment_reference=$2) RETURNING id", params: [order.id, paymentIntentId, host.user.id] },
-      { text: "INSERT INTO commissioned_guide_hosting (property_id, owner_id, payment_reference, agreement_version, agreement_accepted_at, payment_verified_at, published_at, starts_at, ends_at) SELECT p.id, p.owner_id, $3, $4, $5, now(), p.published_at, p.published_at, p.published_at + interval '12 months' FROM properties p WHERE p.id=$1 AND p.owner_id=$2 AND p.status='published' AND p.published_at IS NOT NULL AND EXISTS (SELECT 1 FROM commissioned_guide_orders o WHERE o.id=$6 AND o.owner_id=$2 AND o.property_id=$1 AND o.status IN ('paid','fulfilled') AND (o.payment_reference IS NULL OR o.payment_reference=$3)) ON CONFLICT (property_id) DO NOTHING", params: [property.id, host.user.id, paymentIntentId, order.agreement_version, order.agreement_accepted_at, order.id] },
+      { text: `INSERT INTO commissioned_guide_hosting (property_id, owner_id, payment_reference, agreement_version, agreement_accepted_at, payment_verified_at, published_at, starts_at, ends_at) SELECT p.id, p.owner_id, $3, $4, $5, now(), GREATEST(p.published_at,$5::timestamptz), GREATEST(p.published_at,$5::timestamptz), GREATEST(p.published_at,$5::timestamptz) + interval '12 months' FROM properties p WHERE p.id=$1 AND p.owner_id=$2 AND p.status='published' AND p.published_at IS NOT NULL AND EXISTS (SELECT 1 FROM commissioned_guide_orders o WHERE o.id=$6 AND o.owner_id=$2 AND o.property_id=$1 AND o.status IN ('paid','fulfilled') AND (o.payment_reference IS NULL OR o.payment_reference=$3)) ON CONFLICT (property_id) DO UPDATE SET
+          payment_reference=excluded.payment_reference, agreement_version=excluded.agreement_version,
+          agreement_accepted_at=excluded.agreement_accepted_at, payment_verified_at=excluded.payment_verified_at,
+          published_at=excluded.published_at, starts_at=excluded.starts_at, ends_at=excluded.ends_at, status='active'
+          WHERE commissioned_guide_hosting.owner_id=excluded.owner_id
+          AND commissioned_guide_hosting.payment_reference<>excluded.payment_reference
+          AND (commissioned_guide_hosting.status<>'active' OR commissioned_guide_hosting.ends_at<=now())
+          AND excluded.agreement_accepted_at>commissioned_guide_hosting.agreement_accepted_at`, params: [property.id, host.user.id, paymentIntentId, order.agreement_version, order.agreement_accepted_at, order.id] },
       { text: "SELECT payment_reference, status, starts_at, ends_at FROM commissioned_guide_hosting WHERE property_id=$1 AND owner_id=$2", params: [property.id, host.user.id] },
       { text: "UPDATE commissioned_guide_orders SET status='fulfilled', payment_reference=$2, updated_at=now() WHERE id=$1 AND owner_id=$3 AND status='paid' AND payment_reference=$2 RETURNING id", params: [order.id, paymentIntentId, host.user.id] },
       { text: "UPDATE founding_five_offer_reservations SET status='fulfilled', payment_reference=$3 WHERE checkout_session_id=$1 AND owner_id=$2 AND status IN ('paid','fulfilled') AND payment_reference=$3 RETURNING id", params: [session.id, host.user.id, paymentIntentId] },

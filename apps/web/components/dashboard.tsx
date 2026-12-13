@@ -975,7 +975,7 @@ export function Dashboard({ view = "" }: { view?: string }) {
                   </button>
                 </div>
               </div>
-              {live && qaCheckoutVisible && property?.id && commissionedHosting?.propertyId !== property?.id && (
+              {live && qaCheckoutVisible && property?.id && (commissionedHosting?.propertyId !== property?.id || commissionedHosting?.status === "refunded") && (
                 <div className="card panel">
                   <h3>{tr("Founding Five checkout — QA only")}</h3>
                   <p>{tr("Test payment only. This does not record genuine customer consent.")}</p>
@@ -990,7 +990,7 @@ export function Dashboard({ view = "" }: { view?: string }) {
                 <div className="card panel" aria-live="polite">
                   <h3>{tr("Commissioned guide hosting")}</h3>
                   <p>
-                    {tr("Hosting status: {status}. Published on {published}; hosting ends on {expires}. No automatic renewal.", {
+                    {tr("Hosting status: {status}. Published on {published}; original term end date {expires}. No automatic renewal.", {
                       status: tr(commissionedHosting.status === "refunded" ? "Refunded" : commissionedHosting.status === "cancelled" ? "Cancelled" : commissionedHosting.withinTerm ? "Active" : "Expired"),
                       published: new Date(commissionedHosting.startsAt).toLocaleDateString(locale),
                       expires: new Date(commissionedHosting.endsAt).toLocaleDateString(locale),
