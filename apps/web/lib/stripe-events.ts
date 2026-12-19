@@ -1,5 +1,4 @@
 import { liveBilling, offer } from "./founding-live";
-import { draftUncovered } from "./publication";
 import type Stripe from "stripe";
 import { planFromSubscription, stripeClient, stripeLiveMode } from "./stripe";
 import { query, transaction } from "./db";
@@ -108,12 +107,15 @@ export async function handleStripeEvent(event: Stripe.Event) {
           typeof charge.payment_intent === "string") {
         const paymentReference = charge.payment_intent;
         await transaction([
-          { text: "UPDATE commissioned_guide_orders SET status='refunded', updated_at=now() WHERE payment_reference=$1 AND status IN ('paid','fulfilled')", params: [paymentReference] },
+          { text: `WITH changed AS (
+                UPDATE commissioned_guide_orders SET status='refunded', updated_at=now()
+                WHERE payment_reference=$1 AND status IN ('paid','fulfilled') RETURNING owner_id,property_id
+              )
+              UPDATE properties p SET status='draft', data=jsonb_set(p.data,'{status}','"draft"'::jsonb), updated_at=now()
+              FROM changed WHERE p.id=changed.property_id AND p.owner_id=changed.owner_id AND p.status='published'`,
+            params: [paymentReference] },
           { text: "UPDATE commissioned_guide_hosting SET status='refunded' WHERE payment_reference=$1 AND status='active'", params: [paymentReference] },
           { text: "UPDATE founding_five_offer_reservations SET status='refunded' WHERE payment_reference=$1 AND status IN ('paid','fulfilled')", params: [paymentReference] },
-          { text: draftUncovered + `EXISTS (SELECT 1 FROM commissioned_guide_orders o
-            WHERE o.payment_reference=$1 AND o.owner_id=p.owner_id AND o.property_id=p.id
-            AND o.status='refunded')`, params: [paymentReference] },
         ]);
       }
       const customer = typeof charge?.customer === "string" ? charge.customer : null;

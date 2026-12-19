@@ -181,12 +181,15 @@ export function Dashboard({ view = "" }: { view?: string }) {
     fetch("/api/founding-five/account", { cache: "no-store", signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) return null;
-        return await response.json() as { verified?: boolean; livemode?: boolean; agreement?: string; terms?: string };
+        return await response.json() as { verified?: boolean; pending?: {sessionId:string;propertyId:string}; livemode?: boolean; agreement?: string; terms?: string };
       })
       .then((account) => {
         if (controller.signal.aborted) return;
         const approved = account?.verified && account.livemode && account.agreement && account.terms
           ? { agreement: account.agreement, terms: account.terms } : null;
+        if (approved && account?.pending?.sessionId) {
+          setFoundingFiveSessionId(account.pending.sessionId);
+        }
         setLiveTerms(approved);
         setQaCheckoutVisible(Boolean(approved) || (account?.verified === true && account.livemode === false));
       })
@@ -236,7 +239,7 @@ export function Dashboard({ view = "" }: { view?: string }) {
         }));
         setFoundingFiveSessionId("");
       }
-      router.replace(window.location.pathname);
+      if (result.confirmationEmailSent !== false) router.replace(window.location.pathname);
     } catch (error) {
       setFoundingFiveMessage(error instanceof Error ? error.message : tr("Hosting could not be activated."));
     } finally {
@@ -634,9 +637,10 @@ export function Dashboard({ view = "" }: { view?: string }) {
           {(foundingFiveSessionId || foundingFiveMessage) && (
             <section className="card panel" aria-live="polite">
               <h3>{liveTerms ? "Founding Five" : tr("Founding Five QA hosting")}</h3>
-              {foundingFiveMessage ? <p>{foundingFiveMessage}</p> : (
+              {foundingFiveMessage && <p>{foundingFiveMessage}</p>}
+              {foundingFiveSessionId && (
                 <>
-                  <p>{tr("Payment is pending fulfilment. Publish the approved guide, then verify and activate its twelve-month hosting record.")}</p>
+                  {!foundingFiveMessage && <p>{tr("Payment is pending fulfilment. Publish the approved guide, then verify and activate its twelve-month hosting record.")}</p>}
                   <button className="button" type="button" disabled={!live || property?.status !== "published" || foundingFiveBusy} onClick={() => void activateFoundingFiveHosting()}>
                     {foundingFiveBusy ? tr("Verifying payment…") : tr("Verify payment and activate hosting")}
                   </button>
@@ -982,7 +986,7 @@ export function Dashboard({ view = "" }: { view?: string }) {
                   </button>
                 </div>
               </div>
-              {live && qaCheckoutVisible && property?.id && (commissionedHosting?.propertyId !== property?.id || commissionedHosting?.status === "refunded") && (
+              {live && !foundingFiveSessionId && qaCheckoutVisible && property?.id && (commissionedHosting?.propertyId !== property?.id || commissionedHosting?.status === "refunded") && (
                 <div className="card panel" id="founding-five">
                   {liveTerms ? <>
                     <h3>Founding Five · £49 GBP</h3>

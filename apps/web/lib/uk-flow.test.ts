@@ -161,6 +161,7 @@ it.each([false, true])("UK checkout with mocked Stripe live=%s, signed webhook, 
   const first = await start();
   expect(first.status, await first.text()).toBe(200);
   expect(state.session.mode).toBe("payment");
+  expect(state.session.allowed_payment_method_types).toEqual(["card"]);
   expect(state.session.line_items).toEqual([
     { price: state.price.id, quantity: 1 },
   ]);
@@ -238,8 +239,9 @@ it.each([false, true])("UK checkout with mocked Stripe live=%s, signed webhook, 
       { status: "refunded" },
     ]);
   expect((await activate()).status).toBe(409);
-  // First guide is independently covered by Free even after a full refund.
-  expect(await getPublishedProperty("ukqa")).not.toBeNull();
+  // Return the purchased guide to draft even if a Free slot exists.
+  expect(await getPublishedProperty("ukqa")).toBeNull();
+  expect((await getOwnedProperty(state.owner, "ukqa"))?.status).toBe("draft");
   await query(
     "insert into properties(id,owner_id,slug,status,data,created_at) values('first',$1,'first','published','{}',now()-interval '1 day')",
     [state.owner],

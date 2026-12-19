@@ -30,3 +30,9 @@ export function matchesOffer(price: Item & { currency: string; unit_amount: numb
   return live ? [price, product].every(item => item.metadata?.offer === liveVersion && item.metadata?.qa_only !== "true")
     : price.metadata?.qa_only === "true" && product.metadata?.qa_only === "true" && product.metadata?.environment === "test_mode_only";
 }
+
+// Enabling the UK offer must not enable unrelated live products.
+export function foundingOnly() {
+  return /^(sk|rk)_live_/.test(process.env.STRIPE_SECRET_KEY ?? "") &&
+    Boolean(process.env.STRIPE_FOUNDING_FIVE_PRICE_ID);
+}
