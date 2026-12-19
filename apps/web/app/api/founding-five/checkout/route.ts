@@ -86,6 +86,7 @@ export async function POST(request: Request) {
     try {
       const session = await stripe.checkout.sessions.create({
         mode: "payment",
+        adaptive_pricing: { enabled: false },
         allowed_payment_method_types: ["card"],
         ...(live ? { billing_address_collection: "required" as const } : {}),
         customer_email: host.user.email,

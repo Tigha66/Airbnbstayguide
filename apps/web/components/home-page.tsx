@@ -18,8 +18,8 @@ function FoundingFiveOffer({ locale }: { locale: SiteLocale }) {
       <p>{offer.body}</p>
       <small className="muted">{offer.details}</small>
       <div className="row" style={{ justifyContent: "center", flexWrap: "wrap" }}>
-        <Link className="button secondary" href="/dashboard/editor#founding-five">
-          {({ en: "Open your guide editor", fr: "Ouvrir l’éditeur", es: "Abrir el editor", de: "Editor öffnen", ar: "افتح محرر الدليل" } as const)[locale]}
+        <Link className="button secondary" href="/login?mode=register">
+          {({ en: "Start your free trial", fr: "Commencer l’essai gratuit", es: "Iniciar la prueba gratuita", de: "Kostenlos testen", ar: "ابدأ تجربتك المجانية" } as const)[locale]}
           <ArrowRight size={15} />
         </Link>
         <Link className="button secondary" href={`/sample?lang=${locale}`}>
