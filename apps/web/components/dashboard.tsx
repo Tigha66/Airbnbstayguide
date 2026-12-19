@@ -171,17 +171,27 @@ export function Dashboard({ view = "" }: { view?: string }) {
     });
     return () => controller.abort();
   }, [live, property?.id]);
-  const [qaOfferAccepted, setQaOfferAccepted] = useState(false);
+  const [acceptedProperty, setAcceptedProperty] = useState("");
+  const qaOfferAccepted = Boolean(property?.id && acceptedProperty === property.id);
+  const setQaOfferAccepted = (yes: boolean) => setAcceptedProperty(yes && property ? property.id : "");
+  const [liveTerms, setLiveTerms] = useState<{agreement: string; terms: string} | null>(null);
   const [qaCheckoutVisible, setQaCheckoutVisible] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     fetch("/api/founding-five/account", { cache: "no-store", signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) return null;
-        return await response.json() as { verified?: boolean; livemode?: boolean };
+        return await response.json() as { verified?: boolean; pending?: {sessionId:string;propertyId:string}; livemode?: boolean; agreement?: string; terms?: string };
       })
       .then((account) => {
-        if (!controller.signal.aborted) setQaCheckoutVisible(account?.verified === true && account.livemode === false);
+        if (controller.signal.aborted) return;
+        const approved = account?.verified && account.livemode && account.agreement && account.terms
+          ? { agreement: account.agreement, terms: account.terms } : null;
+        if (approved && account?.pending?.sessionId) {
+          setFoundingFiveSessionId(account.pending.sessionId);
+        }
+        setLiveTerms(approved);
+        setQaCheckoutVisible(Boolean(approved) || (account?.verified === true && account.livemode === false));
       })
       .catch(() => {
         if (!controller.signal.aborted) setQaCheckoutVisible(false);
@@ -195,16 +205,16 @@ export function Dashboard({ view = "" }: { view?: string }) {
     try {
       const response = await fetch("/api/founding-five/checkout", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ propertyId: property.id, qaAgreementAccepted: true }),
+        body: JSON.stringify({ propertyId: property.id, ...(liveTerms ? {acceptedVersion: liveTerms.agreement} : {qaAgreementAccepted: true}) }),
       });
       const result = await response.json() as { error?: string; url?: string };
-      if (!response.ok || !result.url) throw new Error(result.error || "QA checkout unavailable.");
+      if (!response.ok || !result.url) throw new Error(result.error || "Checkout unavailable.");
       const destination = new URL(result.url);
       if (destination.protocol !== "https:" || destination.hostname !== "checkout.stripe.com")
         throw new Error("Unexpected checkout destination.");
       window.location.assign(destination.toString());
     } catch (error) {
-      setFoundingFiveMessage(error instanceof Error ? error.message : "QA checkout unavailable.");
+      setFoundingFiveMessage(error instanceof Error ? error.message : "Checkout unavailable.");
       setFoundingFiveBusy(false);
     }
   }
@@ -229,7 +239,7 @@ export function Dashboard({ view = "" }: { view?: string }) {
         }));
         setFoundingFiveSessionId("");
       }
-      router.replace(window.location.pathname);
+      if (result.confirmationEmailSent !== false) router.replace(window.location.pathname);
     } catch (error) {
       setFoundingFiveMessage(error instanceof Error ? error.message : tr("Hosting could not be activated."));
     } finally {
@@ -626,10 +636,11 @@ export function Dashboard({ view = "" }: { view?: string }) {
         <main className="dashboard-content">
           {(foundingFiveSessionId || foundingFiveMessage) && (
             <section className="card panel" aria-live="polite">
-              <h3>{tr("Founding Five QA hosting")}</h3>
-              {foundingFiveMessage ? <p>{foundingFiveMessage}</p> : (
+              <h3>{liveTerms ? "Founding Five" : tr("Founding Five QA hosting")}</h3>
+              {foundingFiveMessage && <p>{foundingFiveMessage}</p>}
+              {foundingFiveSessionId && (
                 <>
-                  <p>{tr("Payment is pending fulfilment. Publish the approved guide, then verify and activate its twelve-month hosting record.")}</p>
+                  {!foundingFiveMessage && <p>{tr("Payment is pending fulfilment. Publish the approved guide, then verify and activate its twelve-month hosting record.")}</p>}
                   <button className="button" type="button" disabled={!live || property?.status !== "published" || foundingFiveBusy} onClick={() => void activateFoundingFiveHosting()}>
                     {foundingFiveBusy ? tr("Verifying payment…") : tr("Verify payment and activate hosting")}
                   </button>
@@ -975,8 +986,17 @@ export function Dashboard({ view = "" }: { view?: string }) {
                   </button>
                 </div>
               </div>
-              {live && qaCheckoutVisible && property?.id && commissionedHosting?.propertyId !== property?.id && (
-                <div className="card panel">
+              {live && !foundingFiveSessionId && qaCheckoutVisible && property?.id && (commissionedHosting?.propertyId !== property?.id || commissionedHosting?.status === "refunded") && (
+                <div className="card panel" id="founding-five">
+                  {liveTerms ? <>
+                    <h3>Founding Five · $49 USD</h3>
+                    <p>One guide, setup, QR code, one revision and 12 months of hosting. One payment. No automatic renewal.</p>
+                    <details><summary>Read the agreement</summary><p style={{whiteSpace:"pre-wrap"}}>{liveTerms.terms}</p></details>
+                    <label><input type="checkbox" checked={qaOfferAccepted} onChange={event => setQaOfferAccepted(event.target.checked)} /> I accept the agreement for this property and the $49 USD one-time charge.</label>
+                    <button className="button" type="button" disabled={!qaOfferAccepted || foundingFiveBusy} onClick={() => void startQaCheckout()}>
+                      {foundingFiveBusy ? "Opening checkout…" : "Continue to Stripe · $49"}
+                    </button>
+                  </> : <>
                   <h3>{tr("Founding Five checkout — QA only")}</h3>
                   <p>{tr("Test payment only. This does not record genuine customer consent.")}</p>
                   <label><input type="checkbox" checked={qaOfferAccepted} onChange={(event) => setQaOfferAccepted(event.target.checked)} /> {tr("Confirm the synthetic QA agreement")}</label>
@@ -984,13 +1004,14 @@ export function Dashboard({ view = "" }: { view?: string }) {
                     {foundingFiveBusy ? tr("Opening test checkout…") : tr("Start $49 USD test checkout")}
                   </button>
                   <p className="muted">{tr("One-time test price: $49 USD. Includes one guide and 12 months of hosting; no subscription or automatic renewal.")}</p>
+                  </>}
                 </div>
               )}
               {live && commissionedHosting?.propertyId === property?.id && (
                 <div className="card panel" aria-live="polite">
                   <h3>{tr("Commissioned guide hosting")}</h3>
                   <p>
-                    {tr("Hosting status: {status}. Published on {published}; hosting ends on {expires}. No automatic renewal.", {
+                    {tr("Hosting status: {status}. Published on {published}; original term end date {expires}. No automatic renewal.", {
                       status: tr(commissionedHosting.status === "refunded" ? "Refunded" : commissionedHosting.status === "cancelled" ? "Cancelled" : commissionedHosting.withinTerm ? "Active" : "Expired"),
                       published: new Date(commissionedHosting.startsAt).toLocaleDateString(locale),
                       expires: new Date(commissionedHosting.endsAt).toLocaleDateString(locale),

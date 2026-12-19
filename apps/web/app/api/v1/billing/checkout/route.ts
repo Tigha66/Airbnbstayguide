@@ -1,3 +1,4 @@
+import { foundingOnly } from "@/lib/founding-live";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireHost } from "@/lib/session";
@@ -9,7 +10,7 @@ const schema = z.object({ plan: z.enum(["starter", "pro", "manager"]), yearly: z
 const reply = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
 export async function POST(request: Request) {
   if (!safeOrigin(request)) return reply({ error: "Invalid origin" }, 403);
-  if (!stripeConfigured() || !process.env.STRIPE_WEBHOOK_SECRET) return unavailable("Billing");
+  if (foundingOnly() || !stripeConfigured() || !process.env.STRIPE_WEBHOOK_SECRET) return unavailable("Billing");
   const host = await requireHost();
   if ("response" in host) return host.response;
   if (!host.user.emailVerified) return reply({ error: "Verify your email address before starting a paid subscription.", code: "EMAIL_NOT_VERIFIED" }, 403);
