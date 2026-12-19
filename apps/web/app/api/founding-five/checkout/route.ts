@@ -109,7 +109,7 @@ export async function POST(request: Request) {
           enabled: true,
           invoice_data: {
             description: "Founding Five guest guide, one consolidated revision, and 12 months of basic hosting from publication.",
-            footer: "Supplier is not VAT registered. No UK VAT charged.",
+            footer: live ? process.env.FOUNDING_FIVE_TERMS_TEXT!.trim() : "Supplier is not VAT registered. No UK VAT charged.",
             metadata: {
               app: "stayguide",
               kind: "commissioned_hosting",
@@ -121,7 +121,7 @@ export async function POST(request: Request) {
           },
         },
         custom_text: {
-          submit: { message: "Supplier is not VAT registered. No UK VAT charged." },
+          submit: { message: live ? "GetStayGuide for business hosts. Your card statement may show KLARO. Supplier is not VAT registered. No UK VAT charged." : "Supplier is not VAT registered. No UK VAT charged." },
         },
         payment_intent_data: {
           description: "Founding Five guide and 12 months basic hosting. Supplier is not VAT registered. No UK VAT charged.",
