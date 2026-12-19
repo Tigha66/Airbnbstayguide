@@ -989,21 +989,21 @@ export function Dashboard({ view = "" }: { view?: string }) {
               {live && !foundingFiveSessionId && qaCheckoutVisible && property?.id && (commissionedHosting?.propertyId !== property?.id || commissionedHosting?.status === "refunded") && (
                 <div className="card panel" id="founding-five">
                   {liveTerms ? <>
-                    <h3>Founding Five · £49 GBP</h3>
+                    <h3>Founding Five · $49 USD</h3>
                     <p>One guide, setup, QR code, one revision and 12 months of hosting. One payment. No automatic renewal.</p>
                     <details><summary>Read the agreement</summary><p style={{whiteSpace:"pre-wrap"}}>{liveTerms.terms}</p></details>
-                    <label><input type="checkbox" checked={qaOfferAccepted} onChange={event => setQaOfferAccepted(event.target.checked)} /> I accept the agreement for this property and the £49 one-time charge.</label>
+                    <label><input type="checkbox" checked={qaOfferAccepted} onChange={event => setQaOfferAccepted(event.target.checked)} /> I accept the agreement for this property and the $49 USD one-time charge.</label>
                     <button className="button" type="button" disabled={!qaOfferAccepted || foundingFiveBusy} onClick={() => void startQaCheckout()}>
-                      {foundingFiveBusy ? "Opening checkout…" : "Continue to Stripe · £49"}
+                      {foundingFiveBusy ? "Opening checkout…" : "Continue to Stripe · $49"}
                     </button>
                   </> : <>
                   <h3>{tr("Founding Five checkout — QA only")}</h3>
                   <p>{tr("Test payment only. This does not record genuine customer consent.")}</p>
                   <label><input type="checkbox" checked={qaOfferAccepted} onChange={(event) => setQaOfferAccepted(event.target.checked)} /> {tr("Confirm the synthetic QA agreement")}</label>
                   <button className="button" type="button" disabled={!qaOfferAccepted || foundingFiveBusy} onClick={() => void startQaCheckout()}>
-                    {foundingFiveBusy ? tr("Opening test checkout…") : tr("Start £49 GBP test checkout")}
+                    {foundingFiveBusy ? tr("Opening test checkout…") : tr("Start $49 USD test checkout")}
                   </button>
-                  <p className="muted">{tr("One-time test price: £49 GBP. Includes one guide and 12 months of hosting; no subscription or automatic renewal.")}</p>
+                  <p className="muted">{tr("One-time test price: $49 USD. Includes one guide and 12 months of hosting; no subscription or automatic renewal.")}</p>
                   </>}
                 </div>
               )}

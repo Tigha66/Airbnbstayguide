@@ -9,7 +9,7 @@ const fixture = vi.hoisted(() => ({
   propertyId: "founding-five-fulfill-qa",
   sessionId: "cs_test_founding_five_qa",
   paymentId: "pi_test_founding_five_qa",
-  priceId: "price_1Uf2xBG3wnn7CPRMl3nuMIYM",
+  priceId: "price_1UoMP7G3wnn7CPRMdKlnVKVF",
   acceptedAt: "2026-11-22T12:00:00.000Z",
   publishedAt: "2026-11-23T12:00:00.000Z",
 }));
@@ -34,11 +34,11 @@ vi.mock("@/lib/stripe", () => ({
         metadata: {
           app: "stayguide", kind: "commissioned_hosting", qa_only: "true",
           user_id: fixture.ownerId, property_id: fixture.propertyId,
-          agreement_version: "founding-five-qa-gbp-v2", agreement_accepted_at: fixture.acceptedAt, price_id: fixture.priceId,
+          agreement_version: "founding-five-qa-usd-v2", agreement_accepted_at: fixture.acceptedAt, price_id: fixture.priceId,
         },
       }),
       listLineItems: async () => ({
-        data: [{ price: { id: fixture.priceId }, quantity: 1, amount_total: 4900, currency: "gbp" }],
+        data: [{ price: { id: fixture.priceId }, quantity: 1, amount_total: 4900, currency: "usd" }],
       }),
     } },
     paymentIntents: { retrieve: async () => ({
@@ -47,11 +47,11 @@ vi.mock("@/lib/stripe", () => ({
         user_id: fixture.ownerId, property_id: fixture.propertyId },
     }) },
     prices: { retrieve: async () => ({
-      active: true, livemode: false, currency: "gbp", unit_amount: 4900, recurring: null,
-      product: "prod_test_founding_five_qa", metadata: { qa_only: "true" },
+      id: fixture.priceId, active: true, livemode: false, currency: "usd", unit_amount: 4900, recurring: null,
+      product: "prod_Vq2UwT1uWDxxCl", metadata: { qa_only: "true" },
     }) },
     products: { retrieve: async () => ({
-      active: true, livemode: false, metadata: { qa_only: "true", environment: "test_mode_only" },
+      id: "prod_Vq2UwT1uWDxxCl", active: true, livemode: false, metadata: { qa_only: "true", environment: "test_mode_only" },
     }) },
   }),
 }));
@@ -81,7 +81,7 @@ beforeAll(async () => {
     [fixture.propertyId, fixture.ownerId, fixture.publishedAt],
   );
   await query(
-    "INSERT INTO commissioned_guide_orders(property_id,owner_id,checkout_session_id,payment_reference,agreement_version,agreement_accepted_at,status) VALUES ($1,$2,$3,$4,'founding-five-qa-gbp-v2',$5,'paid')",
+    "INSERT INTO commissioned_guide_orders(property_id,owner_id,checkout_session_id,payment_reference,agreement_version,agreement_accepted_at,status) VALUES ($1,$2,$3,$4,'founding-five-qa-usd-v2',$5,'paid')",
     [fixture.propertyId, fixture.ownerId, fixture.sessionId, fixture.paymentId, fixture.acceptedAt],
   );
 }, 30000);

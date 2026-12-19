@@ -36,7 +36,7 @@ export async function POST(request: Request) {
       expand: ["line_items.data.price.product", "payment_intent"],
     });
     const metadata = session.metadata;
-    if ((live && (!session.livemode || session.currency !== "gbp" || session.amount_total !== 4900)) || session.mode !== "payment" || session.status !== "complete" || session.payment_status !== "paid" ||
+    if ((live && (!session.livemode || session.currency !== "usd" || session.amount_total !== 4900)) || session.mode !== "payment" || session.status !== "complete" || session.payment_status !== "paid" ||
         metadata?.app !== "stayguide" || metadata.kind !== "commissioned_hosting" || metadata.qa_only !== terms.qa ||
         metadata.user_id !== host.user.id || !metadata.property_id ||
         metadata.agreement_version !== terms.agreement || !metadata.agreement_accepted_at ||
@@ -46,7 +46,7 @@ export async function POST(request: Request) {
     const paymentIntentId = typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id;
     if (!paymentIntentId) return reply({ error: "The payment reference is missing." }, 409);
     const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId);
-    if (paymentIntent.status !== "succeeded" || paymentIntent.livemode !== live || (live && (paymentIntent.amount_received !== 4900 || paymentIntent.currency !== "gbp")) ||
+    if (paymentIntent.status !== "succeeded" || paymentIntent.livemode !== live || (live && (paymentIntent.amount_received !== 4900 || paymentIntent.currency !== "usd")) ||
         paymentIntent.metadata?.app !== "stayguide" || paymentIntent.metadata?.kind !== "commissioned_hosting" ||
         paymentIntent.metadata?.qa_only !== terms.qa || paymentIntent.metadata?.user_id !== host.user.id ||
         paymentIntent.metadata?.property_id !== metadata.property_id)
@@ -56,13 +56,13 @@ export async function POST(request: Request) {
     const lineItems = await stripe.checkout.sessions.listLineItems(session.id, { limit: 2, expand: ["data.price.product"] });
     if (lineItems.data.length !== 1 || lineItems.data[0].price?.id !== priceId ||
         lineItems.data[0].quantity !== 1 || lineItems.data[0].amount_total !== 4900 ||
-        lineItems.data[0].currency !== "gbp")
-      return reply({ error: "The paid line item does not match the £49 GBP one-time price." }, 409);
+        lineItems.data[0].currency !== "usd")
+      return reply({ error: "The paid line item does not match the $49 USD one-time price." }, 409);
     const price = await stripe.prices.retrieve(priceId);
     const productId = typeof price.product === "string" ? price.product : price.product.id;
     const product = await stripe.products.retrieve(productId);
     if (!matchesOffer(price, product, live))
-      return reply({ error: "Configured price is not the £49 GBP one-time price." }, 409);
+      return reply({ error: "Configured price is not the $49 USD one-time price." }, 409);
 
     const [order] = await query<{ id: string; status: string; payment_reference: string | null; agreement_version: string; agreement_accepted_at: string; confirmation_email_sent_at: string | null }>(
       "SELECT id, status, payment_reference, agreement_version, agreement_accepted_at, confirmation_email_sent_at FROM commissioned_guide_orders WHERE checkout_session_id=$1 AND owner_id=$2 AND property_id=$3",

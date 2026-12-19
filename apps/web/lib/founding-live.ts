@@ -1,6 +1,6 @@
 import { ukQaAccount, ukQaPrice, ukAgreement } from "./uk-founding-qa";
 
-export const liveVersion = "founding-five-gbp-v1";
+export const liveVersion = "founding-five-usd-v1";
 export function liveBilling() {
   const env = process.env;
   return env.VERCEL_ENV === "production" &&
@@ -23,15 +23,15 @@ export function offer(live: boolean) {
   return live ? { price: process.env.STRIPE_FOUNDING_FIVE_PRICE_ID!, agreement: liveVersion, qa: "false" }
     : { price: ukQaPrice, agreement: ukAgreement, qa: "true" };
 }
-type Item = { livemode: boolean; active: boolean; metadata: Record<string,string> };
+type Item = { id: string; livemode: boolean; active: boolean; metadata: Record<string,string> };
 export function matchesOffer(price: Item & { currency: string; unit_amount: number | null; recurring: unknown }, product: Item, live: boolean) {
   if (price.livemode !== live || product.livemode !== live || !product.active || !price.active ||
-      price.currency !== "gbp" || price.unit_amount !== 4900 || price.recurring) return false;
+      price.currency !== "usd" || price.unit_amount !== 4900 || price.recurring) return false;
   return live ? [price, product].every(item => item.metadata?.offer === liveVersion && item.metadata?.qa_only !== "true")
-    : price.metadata?.qa_only === "true" && product.metadata?.qa_only === "true" && product.metadata?.environment === "test_mode_only";
+    : price.id === ukQaPrice && product.id === "prod_Vq2UwT1uWDxxCl";
 }
 
-// Enabling the UK offer must not enable unrelated live products.
+// Enabling the USD offer must not enable unrelated live products.
 export function foundingOnly() {
   return /^(sk|rk)_live_/.test(process.env.STRIPE_SECRET_KEY ?? "") &&
     Boolean(process.env.STRIPE_FOUNDING_FIVE_PRICE_ID);

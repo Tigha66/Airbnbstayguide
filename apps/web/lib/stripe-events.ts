@@ -30,14 +30,14 @@ export async function handleStripeEvent(event: Stripe.Event) {
       if (session.metadata.kind === "commissioned_hosting") {
         const live = stripeLiveMode();
         const terms = offer(live);
-        if (live && (!liveBilling() || !session.livemode || session.amount_total !== 4900 || session.currency !== "gbp" || session.metadata.agreement_version !== terms.agreement || session.metadata.price_id !== terms.price)) return "ignored";
+        if (live && (!liveBilling() || !session.livemode || session.amount_total !== 4900 || session.currency !== "usd" || session.metadata.agreement_version !== terms.agreement || session.metadata.price_id !== terms.price)) return "ignored";
         if (session.metadata.qa_only !== terms.qa || session.mode !== "payment" || session.payment_status !== "paid") return "ignored";
         const piId = typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id;
         if (!piId || !session.metadata.user_id || !session.metadata.property_id) return "ignored";
         const pi = await stripeClient().paymentIntents.retrieve(piId);
         if (pi.status !== "succeeded" || pi.livemode !== stripeLiveMode() ||
             pi.metadata?.app !== "stayguide" || pi.metadata?.kind !== "commissioned_hosting" ||
-            (live && (pi.amount_received !== 4900 || pi.currency !== "gbp")) || pi.metadata?.qa_only !== terms.qa || pi.metadata?.user_id !== session.metadata.user_id ||
+            (live && (pi.amount_received !== 4900 || pi.currency !== "usd")) || pi.metadata?.qa_only !== terms.qa || pi.metadata?.user_id !== session.metadata.user_id ||
             pi.metadata?.property_id !== session.metadata.property_id) return "ignored";
         await query(
           "UPDATE commissioned_guide_orders SET status='paid', payment_reference=$2, updated_at=now() WHERE checkout_session_id=$1 AND owner_id=$3 AND property_id=$4 AND status='pending' AND (payment_reference IS NULL OR payment_reference=$2)",

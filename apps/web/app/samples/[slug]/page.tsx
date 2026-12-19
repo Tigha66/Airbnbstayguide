@@ -50,7 +50,7 @@ export default async function PropertySamplePage({params,searchParams}:{params:P
       <footer style={{padding:"22px clamp(20px,6vw,48px)",background:"#f7f8f6",borderTop:"1px solid #e7ebe7",fontSize:13,lineHeight:1.7}}>
         <p>This independent concept uses limited information from the public source below. It is not a live guest guide, booking service, endorsement or authorised property page. Arrival details marked for host confirmation must be supplied by the operator before publication. No logo, property photography, private access details or guest data are included.</p>
         <p>Public information source: <a href={guide.sourceUrl} target="_blank" rel="noreferrer" style={{color:guide.accent,overflowWrap:"anywhere"}}>{guide.sourceUrl}</a></p>
-        <Link href="/pricing#founding-five" style={{display:"inline-block",marginTop:8,color:guide.accent,fontWeight:700}}>See the £49 GBP Founding Five offer →</Link>
+        <Link href="/pricing#founding-five" style={{display:"inline-block",marginTop:8,color:guide.accent,fontWeight:700}}>See the $49 USD Founding Five offer →</Link>
       </footer>
     </article>
   </main>;

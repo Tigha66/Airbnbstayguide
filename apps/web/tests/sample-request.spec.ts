@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
 
-test("homepage promotes the £49 offer and a free sample request", async ({ page }) => {
+test("homepage promotes the $49 offer and a free sample request", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   const card = page.locator("#founding-five");
-  await expect(card.getByText("£49 GBP · one-time")).toBeVisible();
+  await expect(card.getByText("$49 USD · one-time")).toBeVisible();
   const sample = card.getByRole("link", { name: "Request a free personalised sample" });
   await expect(sample).toHaveAttribute("href", "/sample?lang=en");
   await sample.click();

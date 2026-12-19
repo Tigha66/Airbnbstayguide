@@ -46,7 +46,7 @@ export async function POST(request: Request) {
     const productId = typeof price.product === "string" ? price.product : price.product.id;
     const product = await stripe.products.retrieve(productId);
     if (!matchesOffer(price, product, live))
-      return reply({ error: "The configured Founding Five price is not the approved one-time £49 GBP price." }, 503);
+      return reply({ error: "The configured Founding Five price is not the approved one-time $49 USD price." }, 503);
 
     const [existing] = await query<{
       id: string; checkout_session_id: string; status: "pending" | "paid" | "fulfilled" | "cancelled" | "refunded";

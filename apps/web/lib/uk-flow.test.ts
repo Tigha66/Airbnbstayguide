@@ -15,16 +15,17 @@ const state = vi.hoisted(() => ({
   pi: {} as Record<string, unknown>,
   mail: vi.fn(),
   price: {
-    id: "price_1Uf2xBG3wnn7CPRMl3nuMIYM",
+    id: "price_1UoMP7G3wnn7CPRMdKlnVKVF",
     active: true,
     livemode: false,
-    currency: "gbp",
+    currency: "usd",
     unit_amount: 4900,
     recurring: null,
-    product: "prod_VgPm3lAiMEokuT",
+    product: "prod_Vq2UwT1uWDxxCl",
     metadata: { qa_only: "true" },
   },
   product: {
+    id: "prod_Vq2UwT1uWDxxCl",
     active: true,
     livemode: false,
     metadata: { environment: "test_mode_only", qa_only: "true" },
@@ -64,7 +65,7 @@ vi.mock("@/lib/stripe", async (importOriginal) => {
               status: "succeeded",
               metadata: o.payment_intent_data.metadata,
               amount_received: 4900,
-              currency: "gbp",
+              currency: "usd",
               livemode: state.live,
             };
             return (state.session = {
@@ -83,7 +84,7 @@ vi.mock("@/lib/stripe", async (importOriginal) => {
                 price: state.price,
                 quantity: 1,
                 amount_total: 4900,
-                currency: "gbp",
+                currency: "usd",
               },
             ],
           }),
@@ -92,13 +93,13 @@ vi.mock("@/lib/stripe", async (importOriginal) => {
     }),
   };
 });
-it.each([false, true])("UK checkout with mocked Stripe live=%s, signed webhook, 12-month grant and full refund", async (live) => {
+it.each([false, true])("USD checkout with mocked Stripe live=%s, signed webhook, 12-month grant and full refund", async (live) => {
   state.live = live;
   state.count = 0;
   state.mail.mockClear();
   state.price.livemode = state.product.livemode = live;
-  const agreement = "founding-five-gbp-v1";
-  state.price.id = live ? "price_mockProduction" : "price_1Uf2xBG3wnn7CPRMl3nuMIYM";
+  const agreement = "founding-five-usd-v1";
+  state.price.id = live ? "price_mockProduction" : "price_1UoMP7G3wnn7CPRMdKlnVKVF";
   Object.assign(state.price.metadata, { offer: agreement, qa_only: String(!live) });
   Object.assign(state.product.metadata, { offer: agreement, qa_only: String(!live), environment: live ? "production" : "test_mode_only" });
   const pg = new PGlite();
@@ -155,9 +156,9 @@ it.each([false, true])("UK checkout with mocked Stripe live=%s, signed webhook, 
     expect((await start()).status).toBe(503);
     vi.stubEnv("FOUNDING_FIVE_LIVE_ENABLED","true");
   }
-  state.price.currency = "usd";
-  expect((await start()).status).toBe(503);
   state.price.currency = "gbp";
+  expect((await start()).status).toBe(503);
+  state.price.currency = "usd";
   const first = await start();
   expect(first.status, await first.text()).toBe(200);
   expect(state.session.mode).toBe("payment");
@@ -172,7 +173,7 @@ it.each([false, true])("UK checkout with mocked Stripe live=%s, signed webhook, 
     status: "complete",
     payment_status: "paid",
     amount_total: 4900,
-    currency: "gbp",
+    currency: "usd",
   });
   const activate = () =>
     fulfill(req({ sessionId: state.session.id, locale: "en" }));
@@ -215,7 +216,7 @@ it.each([false, true])("UK checkout with mocked Stripe live=%s, signed webhook, 
   ).toEqual([{ full_term: true }]);
   expect((await (await activate()).json()).idempotent).toBe(true);
   expect(state.mail).toHaveBeenCalledTimes(1);
-  expect(state.mail.mock.calls[0][0].text).toContain("£49 GBP");
+  expect(state.mail.mock.calls[0][0].text).toContain("$49 USD");
   expect(await query("select plan,stripe_subscription_id from users")).toEqual([
     { plan: "free", stripe_subscription_id: null },
   ]);
@@ -260,7 +261,7 @@ it.each([false, true])("UK checkout with mocked Stripe live=%s, signed webhook, 
     status: "complete",
     payment_status: "paid",
     amount_total: 4900,
-    currency: "gbp",
+    currency: "usd",
   });
   expect(
     (await send("evt_second", "checkout.session.completed", state.session))
