@@ -9,7 +9,7 @@ const fixture = vi.hoisted(() => ({
   propertyId: "founding-five-fulfill-qa",
   sessionId: "cs_test_founding_five_qa",
   paymentId: "pi_test_founding_five_qa",
-  priceId: "price_test_founding_five_qa",
+  priceId: "price_1UoMP7G3wnn7CPRMdKlnVKVF",
   acceptedAt: "2026-11-22T12:00:00.000Z",
   publishedAt: "2026-11-23T12:00:00.000Z",
 }));
@@ -25,7 +25,7 @@ vi.mock("@/lib/api", () => ({
 vi.mock("@/lib/stripe", () => ({
   stripeConfigured: () => true,
   stripeLiveMode: () => false,
-  assertStripeAccountIdentity: async () => ({ id: "acct_test_founding_five_qa", livemode: false }),
+  assertStripeAccountIdentity: async () => ({ id: "acct_1Rdzf0G3wnn7CPRM", livemode: false }),
   stripeClient: () => ({
     checkout: { sessions: {
       retrieve: async () => ({
@@ -47,11 +47,11 @@ vi.mock("@/lib/stripe", () => ({
         user_id: fixture.ownerId, property_id: fixture.propertyId },
     }) },
     prices: { retrieve: async () => ({
-      active: true, currency: "usd", unit_amount: 4900, recurring: null,
-      product: "prod_test_founding_five_qa", metadata: { qa_only: "true" },
+      id: fixture.priceId, active: true, livemode: false, currency: "usd", unit_amount: 4900, recurring: null,
+      product: "prod_Vq2UwT1uWDxxCl", metadata: { qa_only: "true" },
     }) },
     products: { retrieve: async () => ({
-      metadata: { qa_only: "true", environment: "test_mode_only" },
+      id: "prod_Vq2UwT1uWDxxCl", active: true, livemode: false, metadata: { qa_only: "true", environment: "test_mode_only" },
     }) },
   }),
 }));
@@ -67,10 +67,11 @@ const oldEnv = {
 };
 
 beforeAll(async () => {
+  vi.stubEnv("STRIPE_WEBHOOK_SECRET", "fixture-only");
   process.env.VERCEL_ENV = "preview";
   process.env.FOUNDING_FIVE_QA_ENABLED = "true";
   process.env.STRIPE_FOUNDING_FIVE_QA_PRICE_ID = fixture.priceId;
-  process.env.STRIPE_EXPECTED_ACCOUNT_ID = "acct_test_founding_five_qa";
+  process.env.STRIPE_EXPECTED_ACCOUNT_ID = "acct_1Rdzf0G3wnn7CPRM";
   setQueryOverride(async (sql, params) => (await pg.query(sql, params)).rows as Record<string, unknown>[]);
   for (const statement of splitStatements(readFileSync(new URL("../db/schema.sql", import.meta.url), "utf8")))
     await pg.exec(statement);
@@ -86,6 +87,7 @@ beforeAll(async () => {
 }, 30000);
 
 afterAll(async () => {
+  vi.unstubAllEnvs();
   setQueryOverride(null);
   await pg.close();
   for (const [key, value] of [

@@ -1,3 +1,4 @@
+import { foundingOnly } from "@/lib/founding-live";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireHost } from "@/lib/session";
@@ -8,7 +9,7 @@ const schema = z.object({ country: z.string().regex(/^[A-Z]{2}$/).optional() });
 /** Starts (or resumes) Stripe Express onboarding so the host can receive payments for extras. */
 export async function POST(request: Request) {
   if (!safeOrigin(request)) return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
-  if (!stripeConfigured()) return unavailable("Payouts");
+  if (foundingOnly() || !stripeConfigured()) return unavailable("Payouts");
   const host = await requireHost();
   if ("response" in host) return host.response;
   const parsed = schema.safeParse(parseJson((await request.text()) || "{}"));

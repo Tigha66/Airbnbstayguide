@@ -8,7 +8,10 @@ import { mailerConfigured, sendEmail, supportEmail } from "@/lib/mailer";
 
 export const dynamic = "force-dynamic";
 export async function POST(request: Request) {
-  if (process.env.VERCEL_ENV !== "preview" || process.env.WALKTHROUGH_ENQUIRIES_ENABLED !== "true") {
+  const allowed = process.env.VERCEL_ENV === "preview" ||
+    (process.env.VERCEL_ENV === "production" && process.env.NEXT_PUBLIC_APP_URL === "https://www.getstayguide.com" &&
+      Boolean(process.env.AUTH_SECRET && process.env.DATABASE_URL) && mailerConfigured());
+  if (!allowed || process.env.WALKTHROUGH_ENQUIRIES_ENABLED !== "true") {
     return NextResponse.json({ error: "Sample requests are not enabled in this environment." }, { status: 503 });
   }
   if (!safeOrigin(request)) return NextResponse.json({ error: "Request rejected." }, { status: 403 });
