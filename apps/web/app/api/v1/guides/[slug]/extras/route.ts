@@ -1,3 +1,4 @@
+import { foundingOnly } from "@/lib/founding-live";
 import { NextResponse } from "next/server";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -26,6 +27,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   if (!found || !extra) return NextResponse.json({ error: "This extra is no longer available." }, { status: 404 });
   const guest = { name: input.guestName, contact: input.guestContact, note: input.note };
   // Hosts with a ready Stripe Connect account get paid online; others confirm requests manually.
+  if (foundingOnly() && extra.price > 0) return NextResponse.json({error:"Paid extras are unavailable."}, {status:503});
   const destination = stripeConfigured() && extra.price > 0 ? await getPayoutAccount(found.ownerId) : null;
   const saved = await createGuestExtraRequest(input.requestId ?? crypto.randomUUID(), found.property.id, extra, guest, destination ? "awaiting_payment" : "pending");
   if (!saved) return NextResponse.json({ error: "This request has changed. Close the form and try again." }, { status: 409 });

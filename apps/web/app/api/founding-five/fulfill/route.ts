@@ -1,4 +1,5 @@
-import { ukQaConfigured, ukAgreement } from "@/lib/uk-founding-qa";
+import { ukQaConfigured } from "@/lib/uk-founding-qa";
+import { liveBilling, offer, matchesOffer } from "@/lib/founding-live";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { query, transaction } from "@/lib/db";
@@ -12,14 +13,13 @@ export const dynamic = "force-dynamic";
 const reply = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
 const schema = z.object({ sessionId: z.string().trim().min(10).max(255), locale: z.enum(["en", "fr", "es", "de", "ar"]).default("en") });
 
-function qaFulfilmentEnabled() {
-  return ukQaConfigured() && stripeConfigured() && !stripeLiveMode();
-}
 
 /** Owner-triggered, idempotent fulfilment. Checkout completion alone never grants hosting. */
 export async function POST(request: Request) {
   if (!safeOrigin(request)) return reply({ error: "Invalid origin" }, 403);
-  if (!qaFulfilmentEnabled()) return reply({ error: "Founding Five QA fulfilment is not enabled here." }, 503);
+  const live = stripeLiveMode();
+  if (!stripeConfigured() || !(live ? liveBilling() : ukQaConfigured())) return reply({ error: "Founding Five is unavailable." }, 503);
+  const terms = offer(live);
   const host = await requireHost();
   if ("response" in host) return host.response;
   if (!host.user.emailVerified) return reply({ error: "Verify your email before fulfilment." }, 403);
@@ -36,35 +36,33 @@ export async function POST(request: Request) {
       expand: ["line_items.data.price.product", "payment_intent"],
     });
     const metadata = session.metadata;
-    if (session.mode !== "payment" || session.status !== "complete" || session.payment_status !== "paid" ||
-        metadata?.app !== "stayguide" || metadata.kind !== "commissioned_hosting" || metadata.qa_only !== "true" ||
+    if ((live && (!session.livemode || session.currency !== "usd" || session.amount_total !== 4900)) || session.mode !== "payment" || session.status !== "complete" || session.payment_status !== "paid" ||
+        metadata?.app !== "stayguide" || metadata.kind !== "commissioned_hosting" || metadata.qa_only !== terms.qa ||
         metadata.user_id !== host.user.id || !metadata.property_id ||
-        metadata.agreement_version !== ukAgreement || !metadata.agreement_accepted_at ||
-        metadata.price_id !== process.env.STRIPE_FOUNDING_FIVE_QA_PRICE_ID)
-      return reply({ error: "The session is not a verified paid QA Founding Five order." }, 409);
+        metadata.agreement_version !== terms.agreement || !metadata.agreement_accepted_at ||
+        metadata.price_id !== terms.price)
+      return reply({ error: "The session is not a verified paid Founding Five order." }, 409);
 
     const paymentIntentId = typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id;
     if (!paymentIntentId) return reply({ error: "The payment reference is missing." }, 409);
     const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId);
-    if (paymentIntent.status !== "succeeded" || paymentIntent.livemode ||
+    if (paymentIntent.status !== "succeeded" || paymentIntent.livemode !== live || (live && (paymentIntent.amount_received !== 4900 || paymentIntent.currency !== "usd")) ||
         paymentIntent.metadata?.app !== "stayguide" || paymentIntent.metadata?.kind !== "commissioned_hosting" ||
-        paymentIntent.metadata?.qa_only !== "true" || paymentIntent.metadata?.user_id !== host.user.id ||
+        paymentIntent.metadata?.qa_only !== terms.qa || paymentIntent.metadata?.user_id !== host.user.id ||
         paymentIntent.metadata?.property_id !== metadata.property_id)
-      return reply({ error: "Stripe could not independently verify the QA payment." }, 409);
+      return reply({ error: "Stripe could not independently verify the payment." }, 409);
 
-    const priceId = process.env.STRIPE_FOUNDING_FIVE_QA_PRICE_ID!.trim();
+    const priceId = terms.price;
     const lineItems = await stripe.checkout.sessions.listLineItems(session.id, { limit: 2, expand: ["data.price.product"] });
     if (lineItems.data.length !== 1 || lineItems.data[0].price?.id !== priceId ||
         lineItems.data[0].quantity !== 1 || lineItems.data[0].amount_total !== 4900 ||
-        lineItems.data[0].currency !== "gbp")
-      return reply({ error: "The paid line item does not match the QA £49 GBP one-time price." }, 409);
+        lineItems.data[0].currency !== "usd")
+      return reply({ error: "The paid line item does not match the $49 USD one-time price." }, 409);
     const price = await stripe.prices.retrieve(priceId);
     const productId = typeof price.product === "string" ? price.product : price.product.id;
     const product = await stripe.products.retrieve(productId);
-    if (price.livemode || product.livemode || !product.active || !price.active || price.currency !== "gbp" || price.unit_amount !== 4900 || price.recurring ||
-        price.metadata?.qa_only !== "true" || product.metadata?.qa_only !== "true" ||
-        product.metadata?.environment !== "test_mode_only")
-      return reply({ error: "Configured price is not the QA-only £49 GBP one-time price." }, 409);
+    if (!matchesOffer(price, product, live))
+      return reply({ error: "Configured price is not the $49 USD one-time price." }, 409);
 
     const [order] = await query<{ id: string; status: string; payment_reference: string | null; agreement_version: string; agreement_accepted_at: string; confirmation_email_sent_at: string | null }>(
       "SELECT id, status, payment_reference, agreement_version, agreement_accepted_at, confirmation_email_sent_at FROM commissioned_guide_orders WHERE checkout_session_id=$1 AND owner_id=$2 AND property_id=$3",
@@ -72,7 +70,7 @@ export async function POST(request: Request) {
     );
     if (!order || order.agreement_version !== metadata.agreement_version ||
         new Date(order.agreement_accepted_at).getTime() !== new Date(metadata.agreement_accepted_at).getTime())
-      return reply({ error: "Matching owner-approved QA agreement record was not found." }, 409);
+      return reply({ error: "Matching owner-approved agreement record was not found." }, 409);
     if (order.status !== "paid" && order.status !== "fulfilled")
       return reply({ error: "Wait for the signed Stripe webhook to record the paid order before fulfilment." }, 409);
     if (order.payment_reference && order.payment_reference !== paymentIntentId)
@@ -148,6 +146,6 @@ export async function POST(request: Request) {
       confirmationEmailSent,
     });
   } catch {
-    return reply({ error: "QA payment verification or fulfilment failed. No subscription or premium entitlement was granted." }, 502);
+    return reply({ error: "payment verification or fulfilment failed. No subscription or premium entitlement was granted." }, 502);
   }
 }

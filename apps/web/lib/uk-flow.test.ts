@@ -8,22 +8,24 @@ import { POST as checkout } from "../app/api/founding-five/checkout/route";
 import { POST as hook } from "../app/api/stripe/webhook/route";
 import { POST as fulfill } from "../app/api/founding-five/fulfill/route";
 const state = vi.hoisted(() => ({
+  live: false,
   owner: crypto.randomUUID(),
   count: 0,
   session: {} as Record<string, unknown>,
   pi: {} as Record<string, unknown>,
   mail: vi.fn(),
   price: {
-    id: "price_1Uf2xBG3wnn7CPRMl3nuMIYM",
+    id: "price_1UoMP7G3wnn7CPRMdKlnVKVF",
     active: true,
     livemode: false,
-    currency: "gbp",
+    currency: "usd",
     unit_amount: 4900,
     recurring: null,
-    product: "prod_VgPm3lAiMEokuT",
+    product: "prod_Vq2UwT1uWDxxCl",
     metadata: { qa_only: "true" },
   },
   product: {
+    id: "prod_Vq2UwT1uWDxxCl",
     active: true,
     livemode: false,
     metadata: { environment: "test_mode_only", qa_only: "true" },
@@ -41,10 +43,10 @@ vi.mock("@/lib/stripe", async (importOriginal) => {
   return {
     ...real,
     stripeConfigured: () => true,
-    stripeLiveMode: () => false,
+    stripeLiveMode: () => state.live,
     assertStripeAccountIdentity: async () => ({
       id: "acct_1Rdzf0G3wnn7CPRM",
-      livemode: false,
+      livemode: state.live,
     }),
     appUrl: () => "https://qa.example.test",
     stripeClient: () => ({
@@ -63,11 +65,12 @@ vi.mock("@/lib/stripe", async (importOriginal) => {
               status: "succeeded",
               metadata: o.payment_intent_data.metadata,
               amount_received: 4900,
-              currency: "gbp",
-              livemode: false,
+              currency: "usd",
+              livemode: state.live,
             };
             return (state.session = {
               ...o,
+              livemode: state.live,
               url: "https://qa.example.test/checkout",
               status: "open",
               id: "cs_test_uk_123456789" + state.count,
@@ -81,7 +84,7 @@ vi.mock("@/lib/stripe", async (importOriginal) => {
                 price: state.price,
                 quantity: 1,
                 amount_total: 4900,
-                currency: "gbp",
+                currency: "usd",
               },
             ],
           }),
@@ -90,7 +93,15 @@ vi.mock("@/lib/stripe", async (importOriginal) => {
     }),
   };
 });
-it("UK isolated checkout, signed webhook, single 12-month grant and full refund", async () => {
+it.each([false, true])("USD checkout with mocked Stripe live=%s, signed webhook, 12-month grant and full refund", async (live) => {
+  state.live = live;
+  state.count = 0;
+  state.mail.mockClear();
+  state.price.livemode = state.product.livemode = live;
+  const agreement = "founding-five-usd-v1";
+  state.price.id = live ? "price_mockProduction" : "price_1UoMP7G3wnn7CPRMdKlnVKVF";
+  Object.assign(state.price.metadata, { offer: agreement, qa_only: String(!live) });
+  Object.assign(state.product.metadata, { offer: agreement, qa_only: String(!live), environment: live ? "production" : "test_mode_only" });
   const pg = new PGlite();
   setQueryOverride(
     async (sql, p) =>
@@ -108,9 +119,18 @@ it("UK isolated checkout, signed webhook, single 12-month grant and full refund"
     "insert into properties(id,owner_id,slug,status,data,published_at) values('ukqa',$1,'ukqa','published','{}','2026-12-12T00:00:00Z')",
     [state.owner],
   );
-  const secret = crypto.randomUUID();
+  const secret = "whsec_" + crypto.randomUUID();
   const config = {
-    VERCEL_ENV: "preview",
+    VERCEL_ENV: live ? "production" : "preview",
+    NEXT_PUBLIC_APP_URL: "https://www.getstayguide.com",
+    STRIPE_SECRET_KEY: live ? "sk_live_fake" : "sk_test_fake",
+    STRIPE_FOUNDING_FIVE_PRICE_ID: state.price.id,
+    FOUNDING_FIVE_TERMS_VERSION: agreement,
+    FOUNDING_FIVE_TERMS_TEXT: "Mock terms",
+    FOUNDING_FIVE_LIVE_ENABLED: String(live),
+    RESEND_API_KEY: "mock",
+    EMAIL_FROM: "mock@example.test",
+    DATABASE_URL: "mock",
     FOUNDING_FIVE_QA_ENABLED: "true",
     STRIPE_WEBHOOK_SECRET: secret,
     STRIPE_EXPECTED_ACCOUNT_ID: "acct_1Rdzf0G3wnn7CPRM",
@@ -123,19 +143,26 @@ it("UK isolated checkout, signed webhook, single 12-month grant and full refund"
       body: JSON.stringify(obj),
     });
   const start = () =>
-    checkout(req({ propertyId: "ukqa", qaAgreementAccepted: true }));
+    checkout(req({ propertyId: "ukqa", ...(live ? {acceptedVersion: agreement} : {qaAgreementAccepted: true}) }));
   vi.stubEnv("STRIPE_EXPECTED_ACCOUNT_ID", "wrong");
   expect((await start()).status).toBe(503);
   vi.stubEnv("STRIPE_EXPECTED_ACCOUNT_ID", config.STRIPE_EXPECTED_ACCOUNT_ID);
-  vi.stubEnv("VERCEL_ENV", "production");
+  vi.stubEnv("VERCEL_ENV", live ? "preview" : "production");
   expect((await start()).status).toBe(503);
-  vi.stubEnv("VERCEL_ENV", "preview");
-  state.price.currency = "usd";
-  expect((await start()).status).toBe(503);
+  vi.stubEnv("VERCEL_ENV", config.VERCEL_ENV);
+  if (live) {
+    expect((await checkout(req({propertyId:"ukqa", qaAgreementAccepted:true}))).status).toBe(400);
+    vi.stubEnv("FOUNDING_FIVE_LIVE_ENABLED","false");
+    expect((await start()).status).toBe(503);
+    vi.stubEnv("FOUNDING_FIVE_LIVE_ENABLED","true");
+  }
   state.price.currency = "gbp";
+  expect((await start()).status).toBe(503);
+  state.price.currency = "usd";
   const first = await start();
   expect(first.status, await first.text()).toBe(200);
   expect(state.session.mode).toBe("payment");
+  expect(state.session.allowed_payment_method_types).toEqual(["card"]);
   expect(state.session.line_items).toEqual([
     { price: state.price.id, quantity: 1 },
   ]);
@@ -146,7 +173,7 @@ it("UK isolated checkout, signed webhook, single 12-month grant and full refund"
     status: "complete",
     payment_status: "paid",
     amount_total: 4900,
-    currency: "gbp",
+    currency: "usd",
   });
   const activate = () =>
     fulfill(req({ sessionId: state.session.id, locale: "en" }));
@@ -157,7 +184,7 @@ it("UK isolated checkout, signed webhook, single 12-month grant and full refund"
       id,
       type,
       created: 1797076800,
-      livemode: false,
+      livemode: state.live,
       data: { object },
     });
     const signature = Stripe.webhooks.generateTestHeaderString({
@@ -189,7 +216,7 @@ it("UK isolated checkout, signed webhook, single 12-month grant and full refund"
   ).toEqual([{ full_term: true }]);
   expect((await (await activate()).json()).idempotent).toBe(true);
   expect(state.mail).toHaveBeenCalledTimes(1);
-  expect(state.mail.mock.calls[0][0].text).toContain("£49 GBP");
+  expect(state.mail.mock.calls[0][0].text).toContain("$49 USD");
   expect(await query("select plan,stripe_subscription_id from users")).toEqual([
     { plan: "free", stripe_subscription_id: null },
   ]);
@@ -213,8 +240,9 @@ it("UK isolated checkout, signed webhook, single 12-month grant and full refund"
       { status: "refunded" },
     ]);
   expect((await activate()).status).toBe(409);
-  // First guide is independently covered by Free even after a full refund.
-  expect(await getPublishedProperty("ukqa")).not.toBeNull();
+  // Return the purchased guide to draft even if a Free slot exists.
+  expect(await getPublishedProperty("ukqa")).toBeNull();
+  expect((await getOwnedProperty(state.owner, "ukqa"))?.status).toBe("draft");
   await query(
     "insert into properties(id,owner_id,slug,status,data,created_at) values('first',$1,'first','published','{}',now()-interval '1 day')",
     [state.owner],
@@ -233,7 +261,7 @@ it("UK isolated checkout, signed webhook, single 12-month grant and full refund"
     status: "complete",
     payment_status: "paid",
     amount_total: 4900,
-    currency: "gbp",
+    currency: "usd",
   });
   expect(
     (await send("evt_second", "checkout.session.completed", state.session))

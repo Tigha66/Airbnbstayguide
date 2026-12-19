@@ -86,6 +86,16 @@ export default async function Page({
               responsible for checking the accuracy of their guides. AI
               suggestions require human review before publication.
             </p>
+            <h2>Founding Five</h2>
+            <p>
+              The optional Founding Five offer costs US$49 once for one property.
+              It includes setup, a digital guest guide, one consolidated revision,
+              a QR code and 12 months of basic hosting. There is no automatic renewal.
+              If you published before purchasing, coverage starts when you accept the
+              order. Otherwise coverage starts when the approved guide is published.
+              This purchase does not start a subscription or change your plan.
+              Review the full agreement in your guide editor before paying.
+            </p>
             <h2>Billing, subscriptions and extras</h2>
             <p>
               Paid plans and extras are processed by Stripe. Subscription

@@ -1,3 +1,4 @@
+import { liveBilling } from "./founding-live";
 import Stripe from "stripe";
 import { createHash } from "node:crypto";
 import { applicationOrigin } from "./origin";
@@ -35,15 +36,14 @@ export class StripeAccountIdentityError extends Error {
   }
 }
 
-/** Refuse QA billing operations unless the API key resolves to the operator-approved Stripe account and mode. */
+/** Refuse billing operations unless the API key resolves to the operator-approved Stripe account and mode. */
 export async function assertStripeAccountIdentity() {
   const secretKey = process.env.STRIPE_SECRET_KEY;
   const expectedAccountId = process.env.STRIPE_EXPECTED_ACCOUNT_ID?.trim();
   if (!secretKey) throw new StripeAccountIdentityError("missing_secret_key");
   if (!stripeConfigured()) throw new StripeAccountIdentityError("invalid_secret_key_format");
   if (!expectedAccountId) throw new StripeAccountIdentityError("missing_expected_account");
-  // Founding Five is an isolated QA flow; never permit a live-mode key here.
-  if (stripeLiveMode()) throw new StripeAccountIdentityError("stripe_mode_mismatch");
+  if (stripeLiveMode() && !liveBilling()) throw new StripeAccountIdentityError("stripe_mode_mismatch");
 
   let response: Response;
   try {
@@ -94,7 +94,7 @@ export async function assertStripeAccountIdentity() {
     );
   if (account.id !== expectedAccountId)
     throw new StripeAccountIdentityError("stripe_account_mismatch", response.status);
-  return { id: account.id, livemode: false };
+  return { id: account.id, livemode: stripeLiveMode() };
 }
 let client: Stripe | null = null;
 export function stripeClient() {

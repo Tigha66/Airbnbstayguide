@@ -1,4 +1,5 @@
-import { ukQaConfigured, ukAgreement } from "@/lib/uk-founding-qa";
+import { ukQaConfigured } from "@/lib/uk-founding-qa";
+import { salesOpen, offer, matchesOffer } from "@/lib/founding-live";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { query, transaction } from "@/lib/db";
@@ -8,28 +9,27 @@ import { appUrl, assertStripeAccountIdentity, checkoutIdentity, stripeClient, st
 import { parseJson, safeOrigin } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
-const agreementVersion = ukAgreement;
 const schema = z.object({
   propertyId: z.string().trim().min(1).max(80),
-  qaAgreementAccepted: z.literal(true),
+  qaAgreementAccepted: z.literal(true).optional(),
+  acceptedVersion: z.string().optional(),
 });
 const reply = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
 
-function qaCheckoutEnabled() {
-  return ukQaConfigured() && stripeConfigured() && !stripeLiveMode();
-}
 
 export async function POST(request: Request) {
   if (!safeOrigin(request)) return reply({ error: "Invalid origin" }, 403);
-  if (!qaCheckoutEnabled()) return reply({ error: "Founding Five QA checkout is not enabled here." }, 503);
+  const live = stripeLiveMode();
+  if (!stripeConfigured() || !(live ? salesOpen() : ukQaConfigured())) return reply({ error: "Founding Five is unavailable." }, 503);
+  const terms = offer(live);
   const host = await requireHost();
   if ("response" in host) return host.response;
-  if (!host.user.emailVerified) return reply({ error: "Verify your email before starting QA checkout." }, 403);
+  if (!host.user.emailVerified) return reply({ error: "Verify your email before starting checkout." }, 403);
 
   let input;
   try { input = schema.safeParse(parseJson(await request.text())); }
   catch { return reply({ error: "Invalid checkout request." }, 400); }
-  if (!input.success) return reply({ error: "Select a property and confirm the QA-only test agreement." }, 400);
+  if (!input.success || (live ? input.data.acceptedVersion !== terms.agreement : !input.data.qaAgreementAccepted)) return reply({ error: "Select a property and confirm the agreement." }, 400);
 
   const propertyId = input.data.propertyId;
   const [property] = await query<{ id: string }>(
@@ -41,14 +41,12 @@ export async function POST(request: Request) {
   try {
     await assertStripeAccountIdentity();
     const stripe = stripeClient();
-    const configuredPriceId = process.env.STRIPE_FOUNDING_FIVE_QA_PRICE_ID!.trim();
+    const configuredPriceId = terms.price;
     const price = await stripe.prices.retrieve(configuredPriceId);
     const productId = typeof price.product === "string" ? price.product : price.product.id;
     const product = await stripe.products.retrieve(productId);
-    if (price.livemode || product.livemode || !product.active || !price.active || price.currency !== "gbp" || price.unit_amount !== 4900 || price.recurring ||
-        price.metadata?.qa_only !== "true" || product.metadata?.qa_only !== "true" ||
-        product.metadata?.environment !== "test_mode_only")
-      return reply({ error: "The configured Founding Five price is not the approved QA-only one-time £49 GBP price." }, 503);
+    if (!matchesOffer(price, product, live))
+      return reply({ error: "The configured Founding Five price is not the approved one-time $49 USD price." }, 503);
 
     const [existing] = await query<{
       id: string; checkout_session_id: string; status: "pending" | "paid" | "fulfilled" | "cancelled" | "refunded";
@@ -58,6 +56,8 @@ export async function POST(request: Request) {
     );
     if (existing?.status === "pending") {
       const previous = await stripe.checkout.sessions.retrieve(existing.checkout_session_id);
+      if (live && (!previous.livemode || previous.metadata?.price_id !== terms.price || previous.metadata?.agreement_version !== terms.agreement || previous.metadata?.user_id !== host.user.id || previous.metadata?.property_id !== propertyId))
+        return reply({ error: "This checkout requires review." }, 409);
       if (previous.status === "open" && previous.url) return reply({ url: previous.url, reused: true });
       if (previous.status === "complete" && previous.payment_status === "paid") {
         return reply({ error: "Checkout complete. Wait for the signed payment confirmation before activation." }, 409);
@@ -66,7 +66,7 @@ export async function POST(request: Request) {
         await query("UPDATE commissioned_guide_orders SET status='cancelled', updated_at=now() WHERE id=$1 AND status='pending'", [existing.id]);
         await query("UPDATE founding_five_offer_reservations SET status='cancelled' WHERE checkout_session_id=$1 AND status='pending'", [existing.checkout_session_id]);
       } else {
-        return reply({ error: "An existing QA checkout needs to finish or expire before another can start." }, 409);
+        return reply({ error: "An existing checkout needs to finish or expire before another can start." }, 409);
       }
     } else if (existing) {
       return reply({ error: "This property already has a paid or fulfilled Founding Five order." }, 409);
@@ -86,6 +86,8 @@ export async function POST(request: Request) {
     try {
       const session = await stripe.checkout.sessions.create({
         mode: "payment",
+        allowed_payment_method_types: ["card"],
+        ...(live ? { billing_address_collection: "required" as const } : {}),
         customer_email: host.user.email,
         customer_creation: "always",
         client_reference_id: host.user.id,
@@ -93,11 +95,11 @@ export async function POST(request: Request) {
         metadata: {
           app: "stayguide",
           kind: "commissioned_hosting",
-          qa_only: "true",
+          qa_only: terms.qa,
           user_id: host.user.id,
           property_id: propertyId,
           reservation_id: reservation.reservationId,
-          agreement_version: agreementVersion,
+          agreement_version: terms.agreement,
           agreement_accepted_at: acceptedAt,
           price_id: price.id,
         },
@@ -110,7 +112,7 @@ export async function POST(request: Request) {
             metadata: {
               app: "stayguide",
               kind: "commissioned_hosting",
-              qa_only: "true",
+              qa_only: terms.qa,
               user_id: host.user.id,
               property_id: propertyId,
               price_id: price.id,
@@ -125,7 +127,7 @@ export async function POST(request: Request) {
           metadata: {
             app: "stayguide",
             kind: "commissioned_hosting",
-            qa_only: "true",
+            qa_only: terms.qa,
             vat_status: "not_registered_no_uk_vat_charged",
             user_id: host.user.id,
             property_id: propertyId,
@@ -134,7 +136,7 @@ export async function POST(request: Request) {
         success_url: origin + "/dashboard/editor?foundingFive=payment-received&session_id={CHECKOUT_SESSION_ID}",
         cancel_url: origin + "/dashboard/editor?foundingFive=cancelled",
       }, { idempotencyKey: identity.idempotencyKey });
-      if (!session.url || !session.expires_at) throw new Error("Stripe returned an incomplete Checkout Session");
+      if ((live && !session.livemode) || !session.url || !session.expires_at) throw new Error("Stripe returned an incomplete Checkout Session");
       createdSessionId = session.id;
       const saved = await transaction([{
         text: `
@@ -150,7 +152,7 @@ export async function POST(request: Request) {
           ON CONFLICT (checkout_session_id) DO NOTHING
           RETURNING id
         `,
-        params: [reservation.reservationId, session.id, session.expires_at, propertyId, host.user.id, agreementVersion, acceptedAt],
+        params: [reservation.reservationId, session.id, session.expires_at, propertyId, host.user.id, terms.agreement, acceptedAt],
       }]);
       if (!saved[0]?.length) throw new Error("Founding Five reservation could not be linked to checkout");
       return reply({ url: session.url });
@@ -160,6 +162,6 @@ export async function POST(request: Request) {
       throw error;
     }
   } catch {
-    return reply({ error: "QA checkout could not be prepared. No hosting or paid subscription was granted." }, 502);
+    return reply({ error: "checkout could not be prepared. No hosting or paid subscription was granted." }, 502);
   }
 }

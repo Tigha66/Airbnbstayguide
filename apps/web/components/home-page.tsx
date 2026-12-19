@@ -4,7 +4,6 @@ import { demoProperties } from "@stayguide/shared";
 import { MarketingNav, MarketingFooter, Pricing, RoiCalculator } from "./marketing";
 import { guestLanguageChips, siteDir, siteText, type SiteLocale } from "@/lib/site-i18n";
 import { onboardingText } from "@/lib/onboarding-i18n";
-import { localeBase } from "@/lib/site-i18n";
 import { integrationCategories, integrationDisclaimer } from "@/lib/integrations";
 
 const pointIcons = [BookOpen, MessageCircle, ShieldCheck];
@@ -19,8 +18,8 @@ function FoundingFiveOffer({ locale }: { locale: SiteLocale }) {
       <p>{offer.body}</p>
       <small className="muted">{offer.details}</small>
       <div className="row" style={{ justifyContent: "center", flexWrap: "wrap" }}>
-        <Link className="button secondary" href={`${localeBase(locale)}/pricing#founding-five`}>
-          {offer.cta}
+        <Link className="button secondary" href="/dashboard/editor#founding-five">
+          {({ en: "Open your guide editor", fr: "Ouvrir l’éditeur", es: "Abrir el editor", de: "Editor öffnen", ar: "افتح محرر الدليل" } as const)[locale]}
           <ArrowRight size={15} />
         </Link>
         <Link className="button secondary" href={`/sample?lang=${locale}`}>
