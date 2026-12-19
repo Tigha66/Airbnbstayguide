@@ -162,6 +162,7 @@ it.each([false, true])("USD checkout with mocked Stripe live=%s, signed webhook,
   const first = await start();
   expect(first.status, await first.text()).toBe(200);
   expect(state.session.mode).toBe("payment");
+  expect(state.session.adaptive_pricing).toEqual({enabled:false});
   expect(state.session.allowed_payment_method_types).toEqual(["card"]);
   expect(state.session.line_items).toEqual([
     { price: state.price.id, quantity: 1 },

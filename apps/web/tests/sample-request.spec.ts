@@ -5,6 +5,7 @@ test("homepage promotes the $49 offer and a free sample request", async ({ page 
   await page.goto("/");
   const card = page.locator("#founding-five");
   await expect(card.getByText("$49 USD · one-time")).toBeVisible();
+  await expect(card.getByRole("link", { name: "Start your free trial" })).toHaveAttribute("href", "/login?mode=register");
   const sample = card.getByRole("link", { name: "Request a free personalised sample" });
   await expect(sample).toHaveAttribute("href", "/sample?lang=en");
   await sample.click();
